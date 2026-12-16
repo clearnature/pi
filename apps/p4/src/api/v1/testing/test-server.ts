@@ -321,6 +321,11 @@ export type TestServerOptions = {
 	/** A copy of the built-in plugins that the test edits and applies; p4's own by default. */
 	readonly builtIn?: string;
 	/**
+	 * A checkout records its bases by default. For applies that only exercise plugins, "installed" skips recording
+	 * and comparing base files, as in a release. A release always skips it. A restart keeps this choice.
+	 */
+	readonly bases?: "recorded" | "installed";
+	/**
 	 * Built-in plugins left out, by name (their directory's): a component test whose plugin brings its own page root
 	 * leaves out the chrome (the server then serves the page's `LocaleChoice` with no pick in its place). A name that is
 	 * no built-in plugin is refused (a typo in a test).
@@ -421,7 +426,7 @@ async function homeIn(root: string): Promise<FolderPath> {
  * rerun them. One per test process (the harness is never reloaded: module-level by design). None in a release: there
  * the page's sources lie under `node_modules`, which the exit check below does not read.
  */
-const MEMO = INSTALLED ? undefined : new BuildMemo({ under: [resolve(ROOT, "..", "..")] });
+export const MEMO = INSTALLED ? undefined : new BuildMemo({ under: [resolve(ROOT, "..", "..")] });
 
 // The contract's tripwire: a kept base's recorded input outside node_modules that changed or is gone at the process's
 // exit fails it, naming the files (a test or a person edited a page source in the checkout). It checks those inputs
@@ -475,7 +480,10 @@ async function startTestServer(
 					{ path: userRoot, required: false },
 				],
 				// This process loaded the server's code: its module is the start script whose graph is recorded.
-				bases: INSTALLED ? { kind: "installed" } : { kind: "recorded", bootstrap: SERVER_MODULE },
+				bases:
+					INSTALLED || options.bases === "installed"
+						? { kind: "installed" }
+						: { kind: "recorded", bootstrap: SERVER_MODULE },
 				port: 0,
 				version: "test",
 				worker: WORKER,
@@ -580,7 +588,7 @@ async function startTestServer(
  * repository is refused; the built-ins have no dependencies to install). Each link names its folder by its absolute
  * path, so it resolves from `kept` as from the root.
  */
-async function linkBuiltIn(
+export async function linkBuiltIn(
 	builtIn: string,
 	leaveOut: readonly string[],
 	kept: string,
