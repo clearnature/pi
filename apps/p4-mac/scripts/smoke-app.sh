@@ -25,7 +25,7 @@
 #      on the copy's Node, fits an image and runs a code-mode script;
 #   4. p4's release test (apps/p4/test/release) runs against the copy's p4, on the copy's Node.
 #
-#   ./scripts/smoke-app.sh build/Pi.app   DEVELOPMENT_TEAM: the Team ID a release must be signed by (CI: ZRL6J4P42H)
+#   ./scripts/smoke-app.sh build/Pi.app   DEVELOPMENT_TEAM: the Team ID a release must be signed by (CI: 6R72WLY85S)
 #
 # Exit 0 when every check passed; otherwise non-zero, most failures with "smoke: …" on stderr (a tool's own status
 # where it fails by itself), and 124 when a step ran past its scripts/bounded deadline.
@@ -284,16 +284,19 @@ echo "smoke: a session's worker ran the copy's worker bundle on its Node, fitted
 
 # 4. The release test, from the checkout (it reads the checkout's test support and tsc), against the copy, on its
 # Node, with test:release's flags. Not through `node --run test:release -- …`: an option after its file names is no
-# option to the test runner. Two cases are skipped:
+# option to the test runner. Three cases are skipped:
 # - "forks a session's worker" finds the server's children through /proc (`childrenOf`, apps/p4/test/support.ts),
 #   which macOS lacks, until the test support finds them on macOS too (written up for Mario on ERNDL-1376). Step 3
 #   checks what it checks.
 # - "under a nested install too" installs the release again from its tarballs with npm: a test of npm's layouts, not
 #   of this install. Neither is here: the tarballs are removed after the build (install-pieces.ts), and the bare PATH
 #   has no npm.
+# - "`p4 plugin new --p4`" makes a plugin against a local release's tarballs and installs it with npm: none here
+#   either (`--p4` reads `install/package.json` of a `release:p4:local` folder).
 (cd "$p4_dir" && bounded 1800 env -i HOME="$work/home" PATH="$(dirname "$node"):/usr/bin:/bin:/usr/sbin:/sbin" \
 	TMPDIR="$work/tmp" P4_RELEASE="$copy/p4" "$node" --conditions=source --disable-warning=ExperimentalWarning --test \
 	--test-concurrency=1 --test-timeout=900000 --test-force-exit \
 	--test-skip-pattern="forks a session's worker" --test-skip-pattern="under a nested install too" \
+	--test-skip-pattern="own \`p4 plugin new --p4\`" \
 	"test/release/release.test.ts")
 echo "smoke: the release test passed against the copy"

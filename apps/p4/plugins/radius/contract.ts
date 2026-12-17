@@ -30,6 +30,7 @@ import {
 	ModelProviderV2,
 	ModelProviderV3,
 	ModelProviderV4,
+	ModelProviderV5,
 	ProviderId,
 } from "@earendil-works/p4/v1/providers";
 import { messages } from "./messages.ts";
@@ -394,12 +395,15 @@ export const Enrollment = obj({
 /** An enrollment code (see `Enrollment`). */
 export type Enrollment = Static<typeof Enrollment>;
 
+/** A switch of the Radius account device policy may lock (its `policy.value` fields). */
+export type AccountSwitch = "sync" | "models" | "tools" | "remote";
+
 /**
  * The Pi's Radius sign-in (see versions 1 to 6 above), version 7: an owner enrolls a machine at Radius beside adding
  * one to Pi (`enroll`: a new code with the install commands, the name a hint the agent may override; the sync then
  * looks at once), so Settings holds the one thing. Version 6's holders are refused (a page from before reloads).
  */
-export const RadiusAccount = RadiusAccountV6.evolve((e) =>
+const RadiusAccountV7 = RadiusAccountV6.evolve((e) =>
 	e.addMethod("enroll", obj({ name: opt(str({ min: 1, max: 100 })) }), Enrollment).changeTick("manage", {
 		gives: [
 			"account",
@@ -420,6 +424,51 @@ export const RadiusAccount = RadiusAccountV6.evolve((e) =>
 			"setRemote",
 		],
 	}),
+);
+
+/** Longest name of the Pi at Radius, in characters: Radius's bound on a server's name (a DNS label's 63). */
+export const MAX_REMOTE_NAME_LENGTH = 63;
+
+/**
+ * The Pi's name at Radius: the one an owner gave it (`chosen`, `null`: none), else the device's host name
+ * (`device`), read at the server's start.
+ */
+export const RemoteName = obj({ chosen: union([str(), nul()]), device: str() });
+
+/** The Pi's name at Radius (see `RemoteName`). */
+export type RemoteName = Static<typeof RemoteName>;
+
+/**
+ * The Pi's Radius sign-in (see versions 1 to 7 above), version 8: the Pi's name at Radius (`remoteName`), which an
+ * owner changes (`setRemoteName`: one line of at most `MAX_REMOTE_NAME_LENGTH` characters once trimmed; `null` or a
+ * blank name goes back to the device's). Version 7's holders are refused (a page from before reloads).
+ */
+export const RadiusAccount = RadiusAccountV7.evolve((e) =>
+	e
+		.addState("remoteName", RemoteName)
+		.addMethod("setRemoteName", obj({ name: union([str({ max: 1024 }), nul()]) }), nul())
+		.changeTick("manage", {
+			gives: [
+				"account",
+				"sync",
+				"listing",
+				"machines",
+				"models",
+				"tools",
+				"remote",
+				"remoteStatus",
+				"remoteName",
+				"signIn",
+				"signOut",
+				"setSync",
+				"addMachine",
+				"enroll",
+				"setModels",
+				"setTools",
+				"setRemote",
+				"setRemoteName",
+			],
+		}),
 );
 
 /** The Radius thing's id: the one thing of `RadiusAccount` in Pi. */
@@ -464,7 +513,8 @@ export const RadiusMachineId = str<RadiusMachineId>();
  * implements `ModelProviderV2` (the models a list of their own). Version 3 implements `ModelProviderV3`: when the
  * gateway's list was last fetched (`modelsRefreshedAt`, never until it was; none while the Pi has no usable sign-in),
  * and `refreshModels` fetching it now (refused without a usable sign-in). Version 4 implements `ModelProviderV4`: its
- * prompt cache settings, kept as a thing value (Radius serves Anthropic's models).
+ * prompt cache settings, kept as a thing value (Radius serves Anthropic's models). Version 5 implements
+ * `ModelProviderV5`: its `authorize` ignores a request's model and revision (its definitions have no configuration).
  */
 export const RadiusModels = radiusPlugin
 	.thing("models", {
@@ -475,4 +525,5 @@ export const RadiusModels = radiusPlugin
 	})
 	.evolve((e) => e, { implements: ModelProviderV2 })
 	.evolve((e) => e, { implements: ModelProviderV3 })
-	.evolve((e) => e, { implements: ModelProviderV4 });
+	.evolve((e) => e, { implements: ModelProviderV4 })
+	.evolve((e) => e, { implements: ModelProviderV5 });

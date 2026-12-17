@@ -102,6 +102,8 @@ export function Root() {
 export async function chromeStandIns(
 	options: {
 		readonly who?: Who;
+		/** `who` is an owner of the Pi. */
+		readonly owner?: true;
 		readonly address: string;
 		readonly plugins?: readonly (keyof typeof PLUGINS)[];
 		readonly viewport?: Viewport;
@@ -112,6 +114,8 @@ export async function chromeStandIns(
 		readonly facets?: readonly PluginFacet<P4Principal>[];
 		/** The commands plugin loaded too (the Pi's keys served): the command menu, for a case running commands from it. */
 		readonly commands?: true;
+		/** Why the case crashes a view on purpose (`pageStandIns`' `expectErrors`). */
+		readonly expectErrors?: string;
 	},
 	context: Context,
 ): Promise<PageStandIns> {
@@ -123,13 +127,14 @@ export async function chromeStandIns(
 	];
 	const page = await pageStandIns(
 		{
-			as: { person: ids.person(who), name: who[0]!.toUpperCase() + who.slice(1) },
+			as: { person: ids.person(who), name: who[0]!.toUpperCase() + who.slice(1), owner: options.owner === true },
 			tree: tree(who, options.inA ?? []),
 			serve: [...(options.serve ?? []), ...(options.commands ? [piKeysStandIn()] : [])],
 			builtIns: ["chrome", ...(options.commands ? ["commands"] : []), "things", "layout", "preferences"],
 			facets,
 			address: options.address,
 			...(options.viewport === undefined ? {} : { viewport: options.viewport }),
+			...(options.expectErrors === undefined ? {} : { expectErrors: options.expectErrors }),
 		},
 		context,
 	);

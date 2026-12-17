@@ -38,6 +38,8 @@ import { transcriptWeb } from "./web-plugin.ts";
 
 // A session marked read up to the newest answer a view shows (the reader's `ReadAt`; the mark only rises).
 export { useMarkRead } from "./mark-read.ts";
+// The same optimistic model pick wherever a view can change a conversation's model.
+export { type ModelSetter, useModelChoice } from "./model-choice.ts";
 
 /**
  * What a transcript shows and reports: a session's conversation, and `onShown`, called with the newest answer's time
@@ -55,6 +57,8 @@ export type TranscriptProps = {
 	readonly conversation: ConversationKey | undefined;
 	/** Reveal this committed entry once in the named conversation, or say it is unavailable. */
 	readonly revealEntry?: EntryId | undefined;
+	/** Where the exact entry is revealed (`main` by default); moving it to a different pane places it anew. */
+	readonly revealPlacement?: "main" | "side";
 	readonly onShown?: (answeredAt: EpochMs) => void;
 	readonly onQuote?: (quote: Quote) => void;
 	readonly onPickModel?: () => void;
@@ -104,12 +108,13 @@ export const SessionComposer = transcriptWeb.component<SessionComposerProps>("se
  * conversation's column (`TranscriptColumn`) sets it in a wide view, and a conversation's view places the composer in
  * `TranscriptDock`, in that column. Attributes for the placing view's own rules: `data-composer` on the panel,
  * `data-composer-field` on the field (the frame around the text and its buttons) and `data-composer-footer` on the row
- * below it. On a device worked by touch alone, the field focused means
- * the on-screen keyboard is up: the footer hides (but for the composer's parts' buttons in it, pressed while writing),
+ * below it. On a device worked by touch alone, with the field focused and the on-screen keyboard up (the viewport
+ * shorter by it; the panel then carries `data-keyboard-up`): the footer hides (but for the composer's parts' buttons in it, pressed while writing),
  * and `TranscriptDock` leaves out its room below it, so the field stands 6px above the keyboard (the 6px the composer
  * keeps above and below itself). A press of a control inside the composer (a part's button, a notice's ×, Retry or
  * action) keeps the focus in the text, so the keyboard stays up and nothing moves under the tap (a notice's text still
- * selects); both come back at once when the field loses the focus.
+ * selects); both come back at once when the field loses the focus or the keyboard goes down (Android's Back keeps the
+ * focus in the field).
  */
 export type ComposerProps = {
 	/**
@@ -224,6 +229,11 @@ export type ComposerHandle = {
 	 * view (`AttachDrop`).
 	 */
 	readonly insert: (value: string | readonly ComposerSegment[]) => void;
+	/**
+	 * Replaces the draft's whole content with `text` (the empty text empties it), the caret at its end, and focuses the
+	 * text, but on a touch screen: a prompt a guide puts in the box for the person to send (the onboarding tour's).
+	 */
+	readonly fill: (text: string) => void;
 };
 
 /**
@@ -841,13 +851,10 @@ export function useSessionSide(): SessionSide | undefined {
 }
 
 /**
- * Shows one of the session's conversations, as the host that draws them does (the session's own view, the coding app's
- * frame): in place of the one shown, where a subagent's transcript is a step of the history and the main conversation a
- * step back to it (in place when the entry below it isn't the main conversation's); `"beside"`, a subagent's beside
- * the one shown where the host has an area (a tab of it, the subagents plugin's `SubagentPane`), else in place as
- * without.
+ * Opens a subagent's conversation in its tab of the host's area (the subagents plugin's `SubagentPane`), the one way a
+ * subagent is viewed; the main conversation's focuses the host's transcript.
  */
-export type OpenConversation = (conversation: ConversationKey, where?: "beside") => void;
+export type OpenConversation = (conversation: ConversationKey) => void;
 
 /** The host's conversation opener around a component; none outside one (named, as `SessionSideContext`). */
 const OpenConversationContext = namedContext<OpenConversation | undefined>(
@@ -860,7 +867,8 @@ export const OpenConversationProvider = OpenConversationContext.Provider;
 
 /**
  * The conversation opener of the host around the caller (a subagent's tool card, the subagents' bar and list):
- * `undefined` outside a host that shows the session's conversations, so the caller offers no opening.
+ * `undefined` outside a host with an area for subagents' tabs (the session's own view has none), so the caller offers
+ * no opening.
  */
 export function useOpenConversation(): OpenConversation | undefined {
 	return useContext(OpenConversationContext);
@@ -941,17 +949,19 @@ export type TextItem = {
 
 /**
  * One contribution to the composer, by the slot it prefers: a button beside Send (`controls`: voice), one in the row
- * below the field (`footer`), completions at a typed trigger (`suggestions`): mention chips of every mention type or
- * of the named ones, or plain text from a source of its own; or how files from the browser attach (`attach`: pasted,
- * dropped or picked with the composer's Attach button, uploaded at once in a session, at the send outside one, the
- * first part in plugin order that reports an `Attach` taking them). Every entry of a slot is used, in plugin order; a
- * composer takes the slots it has room for. The entries of one trigger character merge into one list (its groups in
- * plugin order); one whose character an earlier entry took with another `position` or `spaces` is reported and left
- * out.
+ * below the field (`footer`), one in the row of chips under the composer's frame (`below`: centred, wrapping, all of
+ * them at every width; a new session's Show me around, its ideas), completions at a typed trigger (`suggestions`):
+ * mention chips of every mention type or of the named ones, or plain text from a source of its own; or how files from
+ * the browser attach (`attach`: pasted, dropped or picked with the composer's Attach button, uploaded at once in a
+ * session, at the send outside one, the first part in plugin order that reports an `Attach` taking them). Every entry
+ * of a slot is used, in plugin order; a composer takes the slots it has room for. The entries of one trigger character
+ * merge into one list (its groups in plugin order); one whose character an earlier entry took with another `position`
+ * or `spaces` is reported and left out.
  */
 export type ComposerPart =
 	| { readonly slot: "controls"; readonly part: string; readonly button: ComponentType<ComposerButtonProps> }
 	| { readonly slot: "footer"; readonly part: string; readonly button: ComponentType<ComposerButtonProps> }
+	| { readonly slot: "below"; readonly part: string; readonly button: ComponentType<ComposerButtonProps> }
 	| { readonly slot: "attach"; readonly part: string; readonly attacher: ComponentType<AttacherProps> }
 	| {
 			readonly slot: "suggestions";

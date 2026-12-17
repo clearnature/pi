@@ -93,14 +93,6 @@ const MUTATIONS: readonly Mutation[] = [
 		fails: "a picture's text means nothing",
 	},
 	{
-		rule: "ERNDL-1659: a file only the text viewer shows has no preview in place",
-		file: `${F}/file-preview.tsx`,
-		find: "if (!listedViewers(name, registered).some((viewer) => viewer.previews)) return null;",
-		replace: "",
-		tests: PANE,
-		fails: "the text file is its link only",
-	},
-	{
 		rule: "ERNDL-1659: a browser without a PDF viewer says so",
 		file: `${F}/pdf-viewer.tsx`,
 		find: "const viewable = navigator.pdfViewerEnabled;",
@@ -362,8 +354,9 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1598: Files' home is the machine's home as its host gives it (This device's: the server's `home`)",
 		file: `${F}/files-object.ts`,
-		find: 'return { kind: "found", home: (await reach(context)).home };',
-		replace: 'return { kind: "found", home: must(await (await reach(context)).env.absolutePath("~", context)) };',
+		find: 'return { kind: "found", home: at.home, scratch: await scratchRootOn(at, context) };',
+		replace:
+			'return { kind: "found", home: must(await at.env.absolutePath("~", context)), scratch: await scratchRootOn(at, context) };',
 		tests: SERVER,
 		fails: "the home is the server's home",
 	},
@@ -438,6 +431,22 @@ const MUTATIONS: readonly Mutation[] = [
 		replace: "maxEntries: 1_000_000,",
 		tests: SEARCH,
 		fails: "asked within the bounds",
+	},
+	{
+		rule: "a search for folders answers folders alone",
+		file: `${F}/search.ts`,
+		find: 'if (only === "folders" && kind !== "directory") continue;',
+		replace: "",
+		tests: SEARCH,
+		fails: "directory:deploys",
+	},
+	{
+		rule: "a daemon search for folders answers the folders above its matches too",
+		file: `${F}/file-index.ts`,
+		find: "candidates.add(match.path.slice(0, end));",
+		replace: "continue;",
+		tests: [`${F}/test/file-index.test.ts`],
+		fails: "the folder holding the files it matched",
 	},
 	{
 		rule: "ERNDL-710: the walk counts every entry it reads, skipped ones too",
