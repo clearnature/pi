@@ -18,6 +18,7 @@ import { Batch, type BatchError } from "../../state/internal.ts";
 import type { Watchable } from "../../watch.ts";
 import type { BaseInputs } from "./base-inputs.ts";
 import { type AppApi, type BuiltFacet, buildFacet } from "./build.ts";
+import type { CodeCache } from "./code-cache.ts";
 import {
 	chooseAmong,
 	type Discovery,
@@ -42,6 +43,7 @@ import {
 } from "./discover.ts";
 import type { HostPackages } from "./evaluate.ts";
 import type { FacetCache } from "./facet-cache.ts";
+import type { HostExports } from "./host-exports.ts";
 import { type InstallOptions, installDependencies, installPlugin, type PluginSource } from "./install.ts";
 import { createPluginRuntime, PluginError, type PluginRuntime, type PluginScript } from "./runtime.ts";
 import { type PluginsState, PluginWatcher } from "./watcher.ts";
@@ -82,6 +84,14 @@ export type PluginsOptions = {
 	 * it fits. Production passes none.
 	 */
 	readonly cache?: FacetCache;
+	/** The app's code cache of facet scripts (`CodeCache`): the facets this component loads compile from it. */
+	readonly codeCache?: CodeCache;
+	/**
+	 * The host packages' names as the app's hosts load them (`HostExports`): every build's ES imports of a host package
+	 * are checked against them, so a name the package lacks fails the build. One may serve several components (a test
+	 * harness's, for its process); without, no host package is checked.
+	 */
+	readonly hostExports?: HostExports;
 	/**
 	 * Chooses which discovered plugins load, after every discovery: `found`, the merged discovery before the app's choice
 	 * (the candidates, what a more specific root shadows, the problems), read-only; only `found.plugins` are chosen among
@@ -105,6 +115,12 @@ export type PluginsOptions = {
 	/** The watcher cannot watch (reported once), and the marks' watch listeners that threw. */
 	readonly onError: (error: PluginsError) => void;
 };
+
+/**
+ * Whether an app accepts the install at install top `top` as done (`Plugins.acceptInstall`), judged with `sharers`, the
+ * plugins installing there (excluded ones too) as one discovery read them.
+ */
+export type AcceptInstall = (top: string, sharers: readonly Plugin[], context: Context) => Promise<boolean>;
 
 /** One facet kind: Node or browser builds, and the host packages (by specifier) its builds keep external. */
 export type KindDefinition = { readonly platform: "node" | "browser"; readonly hostPackages: readonly string[] };
@@ -246,13 +262,25 @@ export interface Plugins {
 		context: Context,
 	): Promise<AppliedChanges>;
 	/**
-	 * Installs chosen plugin `name`'s dependencies at its package's install top (`installDependencies`): what every
-	 * plugin sharing that top installs from (an excluded one too) counts as installed as the discovery before it read it
-	 * (an edit made while it ran still asks again; a plugin found at another directory since keeps its own record). The
-	 * chosen plugins installing at that top when it ends are dirty, as is every running facet that bundled a package
-	 * from it; an excluded sharer gets the credit, no mark.
+	 * Installs chosen plugin `name`'s dependencies at its package's install top (`installDependencies`), then credits
+	 * them: what every plugin sharing that top installs from (an excluded one too) counts as installed as the discovery
+	 * before it read it (an edit made while it ran still asks again; a plugin found at another directory since keeps its
+	 * own record). The chosen plugins installing at that top when it ends are dirty, as is every running facet that
+	 * bundled a package from it; an excluded sharer gets the credit, no mark.
 	 */
 	installDependencies(name: string, context: Context): Promise<void>;
+	/**
+	 * Accepts installs someone else ran (an author's own `npm install` in their folder, which nothing under
+	 * `node_modules` being watched can show): one discovery, then for each install top a plugin of it (chosen or
+	 * excluded) asks an install for, by the bytes that discovery read, `accept` judges with every plugin sharing that top
+	 * as it read them; each top it accepts is credited as `installDependencies` credits (its sharers' bytes as read
+	 * count as installed, its chosen sharers and every running facet that bundled from it dirty), so the next apply
+	 * builds them from `node_modules` as it is then. One verify after: an edit made since that discovery asks again. The
+	 * caller's abort or the close rejects it at once, also while a judge runs: no judge starts after it, and the tops
+	 * credited before it stay credited. A `chord.external` package a facet loaded stays in Node's module cache: only a
+	 * new process loads its new version.
+	 */
+	acceptInstall(accept: AcceptInstall, context: Context): Promise<void>;
 	/**
 	 * Adds a running base artifact's record (a base bundle's `inputs`, beside `base`): `base` names each of its files
 	 * that differs from the bytes it read or is gone; each is compared once a scan saw it (settles then).
@@ -332,7 +360,7 @@ class PluginsComponent implements Plugins {
 	constructor(options: PluginsOptions, context: Context) {
 		this.#options = options;
 		this.#own = withCancel(withoutAbortSignal(context));
-		this.#runtime = createPluginRuntime();
+		this.#runtime = createPluginRuntime(options.codeCache === undefined ? {} : { codeCache: options.codeCache });
 		const batch = new Batch((error) => options.onError(error), undefined);
 		this.#watcher = new PluginWatcher(
 			{
@@ -647,16 +675,31 @@ class PluginsComponent implements Plugins {
 		const discovery = await this.#discover(context);
 		const plugin = discovery.plugins.find((each) => each.name === name);
 		if (plugin === undefined) throw new Error(`plugins.installDependencies: no plugin "${name}"`);
-		// Its sharers as this discovery read them, excluded ones too: a later discovery's bytes were not installed.
-		const sharers = nameHolders(discovery).filter((each) => each.package?.top === plugin.package?.top);
 		await installDependencies(plugin, context, this.#options.install);
 		const top = plugin.package?.top;
 		if (top === undefined) return;
-		// Committed before anything the caller may stop waiting for: the install happened.
-		this.#watcher.installed(top, sharers);
-		// Then the package files are read again whatever their stamps: an edit made while the install ran asks again,
-		// the bytes it installed do not.
+		// Committed before anything the caller may stop waiting for: the install happened. Its sharers as this discovery
+		// read them, excluded ones too: a later discovery's bytes were not installed. Then the package files are read
+		// again whatever their stamps: an edit made while the install ran asks again, the bytes it installed do not.
+		this.#watcher.installed(top, sharersOf(discovery).get(top) ?? []);
 		await this.#watcher.verify(context);
+	}
+
+	async acceptInstall(accept: AcceptInstall, context: Context): Promise<void> {
+		// The caller's abort or the close ends the wait on a judge, as on the discovery: no judge starts after it.
+		const live = withAbortSignal(this.#own.context.abortSignal!, context);
+		const discovery = await this.#discover(context);
+		let credited = false;
+		for (const [top, sharers] of sharersOf(discovery)) {
+			if (!sharers.some((plugin) => this.#watcher.asksInstallAsFound(plugin))) continue;
+			live.abortSignal?.throwIfAborted();
+			if (!(await awaitWithContext(accept(top, sharers, live), live))) continue;
+			// Committed at once, as an install's credit: a caller going away after the judgement loses none of it.
+			this.#watcher.installed(top, sharers);
+			credited = true;
+		}
+		// An edit made since the discovery read the package files asks again (as after an install).
+		if (credited) await this.#watcher.verify(context);
 	}
 
 	async installPlugin(source: PluginSource, root: string, context: Context): Promise<readonly string[]> {
@@ -882,7 +925,7 @@ class PluginsComponent implements Plugins {
 	 * superseded or forgotten build only returns its result.
 	 */
 	async #buildOne(plugin: Plugin, kind: string, context: Context): Promise<BuiltFacet> {
-		const { kinds, publicPath, api } = this.#options;
+		const { kinds, publicPath, api, hostExports } = this.#options;
 		// Discovery finds facet files of the app's kinds only.
 		const { platform, hostPackages } = kinds[kind]!;
 		const owners = this.#watcher.owners;
@@ -893,6 +936,7 @@ class PluginsComponent implements Plugins {
 			plugins: owners,
 			...(api === undefined ? {} : { api }),
 			...(publicPath === undefined ? {} : { publicPath }),
+			...(hostExports === undefined ? {} : { hostExports }),
 		} as const;
 		const key = facetKey(plugin.name, kind);
 		const build = ++this.#builds;
@@ -943,6 +987,19 @@ function taken(given: readonly PluginScript[], reports: readonly ReloadReport[])
 function loaded(scripts: readonly PluginScript[], failed: readonly PluginFailure[]): BuiltFacet[] {
 	const left = new Set(failed.map(({ plugin }) => plugin));
 	return scripts.flatMap(({ plugin, built }) => (left.has(plugin.name) ? [] : [built]));
+}
+
+/** The plugins of `discovery` holding names (chosen and excluded), by the install top of their package. */
+function sharersOf(discovery: PluginsDiscovery): Map<string, Plugin[]> {
+	const byTop = new Map<string, Plugin[]>();
+	for (const plugin of nameHolders(discovery)) {
+		const top = plugin.package?.top;
+		if (top === undefined) continue;
+		const sharers = byTop.get(top);
+		if (sharers === undefined) byTop.set(top, [plugin]);
+		else sharers.push(plugin);
+	}
+	return byTop;
 }
 
 /** The reports of the hosts that reloaded. */
