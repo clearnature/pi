@@ -1,6 +1,6 @@
 // Japanese catalog for pi.html-widgets.
 
-import { formatNumber, type MessagesOf, type Translation } from "@earendil-works/pi-roam/v1";
+import { formatBytes, type MessagesOf, type Translation } from "@earendil-works/pi-roam/v1";
 import type { messages } from "@earendil-works/pi-roam/v1/html-widgets";
 
 export const catalog = {
@@ -14,9 +14,6 @@ export const catalog = {
 		tickSource: "ソースの読み取り",
 		frameTitle: "ウィジェット",
 		version: (version: number) => `バージョン${version}`,
-		newest: "最新",
-		goToNewest: "最新に移動",
-		errors: (count: number) => `${formatNumber(count)}件のエラー`,
 		makeHtml: "HTML",
 		makeMissing: "ウィジェットのHTMLを貼り付けてください。",
 		noVersion: "このバージョンのウィジェットはありません。",
@@ -27,6 +24,10 @@ export const catalog = {
 		tooLarge: "ウィジェットが2 MiBを超えてしまいます。",
 		stateRefused: "ウィジェットによる状態の変更が無効です。",
 		stateTooLarge: "ウィジェットの状態が1 MiBを超えてしまいます。",
+		downloadTitle: "このファイルを保存しますか？",
+		downloadText: "ウィジェットがファイルをお使いのデバイスに保存しようとしています。",
+		downloadSize: (bytes: number) => formatBytes(bytes),
+		downloadAct: "保存",
 		toolsTitle: "ウィジェットツール",
 		toolsNote: "エージェントは、グラフ、フォーム、小さなツールなどのウィジェットを作成します。",
 		toolsHidden: "ここでは無効：ここと下位のエージェントにはウィジェットツールが提供されません。",

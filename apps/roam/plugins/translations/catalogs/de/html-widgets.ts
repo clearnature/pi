@@ -1,6 +1,6 @@
 // German catalog for pi.html-widgets.
 
-import { formatNumber, type MessagesOf, type Translation } from "@earendil-works/pi-roam/v1";
+import { formatBytes, type MessagesOf, type Translation } from "@earendil-works/pi-roam/v1";
 import type { messages } from "@earendil-works/pi-roam/v1/html-widgets";
 
 export const catalog = {
@@ -14,9 +14,6 @@ export const catalog = {
 		tickSource: "Quelltext lesen",
 		frameTitle: "Das Widget",
 		version: (version: number) => `Version ${version}`,
-		newest: "Neueste",
-		goToNewest: "Zur neuesten Version",
-		errors: (count: number) => (count === 1 ? "1 Fehler" : `${formatNumber(count)} Fehler`),
 		makeHtml: "HTML",
 		makeMissing: "Füge das HTML des Widgets ein.",
 		noVersion: "Diese Version des Widgets ist nicht vorhanden.",
@@ -27,6 +24,10 @@ export const catalog = {
 		tooLarge: "Das Widget wäre größer als 2 MiB.",
 		stateRefused: "Die Zustandsänderung des Widgets ist ungültig.",
 		stateTooLarge: "Der Zustand des Widgets wäre größer als 1 MiB.",
+		downloadTitle: "Diese Datei speichern?",
+		downloadText: "Das Widget möchte eine Datei auf deinem Gerät speichern.",
+		downloadSize: (bytes: number) => formatBytes(bytes),
+		downloadAct: "Speichern",
 		toolsTitle: "Widget-Werkzeuge",
 		toolsNote: "Agenten erstellen Widgets für Personen: Diagramme, Formulare, kleine Werkzeuge.",
 		toolsHidden: "Hier deaktiviert: Agenten hier und darunter erhalten keine Widget-Werkzeuge.",
